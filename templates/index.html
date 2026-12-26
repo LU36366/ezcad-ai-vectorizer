@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LaserTrace AI Studio — JPG/PNG 自动转 EzCad2 专用 .AI 激光雕刻工作站</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <!-- 顶部导航状态栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">AI8</div>
+      <div>
+        <h1>LaserTrace AI Studio <span class="tag-version">EzCad2 激光雕刻专版</span></h1>
+        <p class="subtitle">自动化复刻 CorelDRAW X4 SP2 工艺流：导入图片 → 灰度 → 调和曲线 → 尖角保护位图描摹 → Illustrator 8.0 (.ai)</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="sample-bar">
+        <span class="sample-label">一键载入测试样图：</span>
+        <button class="btn-chip" data-sample="font_plate" title="测试中英文衬线/黑体尖角与回/国/品/B/8多层镂空">中英文字体 &amp; 镂空字</button>
+        <button class="btn-chip" data-sample="seal_stamp" title="测试圆弧三次贝塞尔拟合与五角星尖角">圆环印章徽标</button>
+        <button class="btn-chip" data-sample="blurry_jpg" title="测试低清模糊微信压缩图的调和曲线恢复">模糊压缩铭牌 JPG</button>
+      </div>
+      <label class="btn-secondary batch-btn" title="按当前调和曲线与描摹参数一次性将多张图片批量转为 EzCad2 .ai 压缩包">
+        <input type="file" id="batchFileInput" accept="image/*" multiple hidden />
+        批量转 .AI (ZIP)
+      </label>
+    </div>
+  </header>
+
+  <!-- 主工作区：左侧 4 步工艺面板 + 右侧实时矢量检视画布 -->
+  <main class="workspace">
+    <!-- 左侧 CorelDRAW 4步工艺参数栏 -->
+    <aside class="sidebar">
+      <!-- 步骤 1：导入图片 -->
+      <section class="panel-card">
+        <div class="step-header">
+          <span class="step-num">1</span>
+          <h2>导入位图 <small>支持拖拽 / Ctrl+V 粘贴截图</small></h2>
+        </div>
+        <div id="dropZone" class="drop-zone">
+          <input type="file" id="fileInput" accept="image/png,image/jpeg,image/bmp,image/webp" hidden />
+          <div class="drop-icon">⬆</div>
+          <div class="drop-title" id="currentFileName">点击选择 JPG / PNG 图片，或拖拽至此</div>
+          <div class="drop-hint">支持微信截图直接 Ctrl+V 粘贴 · 自动识别透明底 PNG</div>
+        </div>
+      </section>
+
+      <!-- 步骤 2：模式 -> 灰度与字体边缘增强 -->
+      <section class="panel-card">
+        <div class="step-header">
+          <span class="step-num">2</span>
+          <h2>模式：灰度与文字边缘预处理</h2>
+        </div>
+        <div class="control-row two-col">
+          <label class="checkbox-label" title="针对白字黑底图片勾选此项">
+            <input type="checkbox" id="chkInvert" />
+            <span>黑白反相 (白字转黑字)</span>
+          </label>
+          <label class="checkbox-label" title="透明 PNG 默认铺白底">
+            <input type="checkbox" id="chkBgWhite" checked />
+            <span>透明通道铺白底</span>
+          </label>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>文字亚像素超分倍率 (抗锯齿恢复)</span>
+            <strong id="valUpscale">2x 高清推荐</strong>
+          </div>
+          <input type="range" id="rngUpscale" min="1" max="3" step="1" value="2" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>文字笔画锐化 (USM 防粘连)</span>
+            <strong id="valSharpen">0.60</strong>
+          </div>
+          <input type="range" id="rngSharpen" min="0" max="1.5" step="0.05" value="0.60" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>JPG 噪点保边平滑 (Bilateral)</span>
+            <strong id="valDenoise">0.35</strong>
+          </div>
+          <input type="range" id="rngDenoise" min="0" max="1.0" step="0.05" value="0.35" />
+        </div>
+      </section>
+
+      <!-- 步骤 3：调整 -> CorelDRAW 同款交互式调和曲线 -->
+      <section class="panel-card">
+        <div class="step-header">
+          <span class="step-num">3</span>
+          <h2>调整：调和曲线 (Tone Curve)</h2>
+        </div>
+        <div class="preset-pills">
+          <button class="pill active" data-preset="crisp_text">锐利文字 S 曲线</button>
+          <button class="pill" data-preset="bold_thin">细小笔画加粗</button>
+          <button class="pill" data-preset="clean_bleed">粗体去毛刺</button>
+          <button class="pill" data-preset="hard_clip">模糊图强截断</button>
+          <button class="pill" data-preset="linear">线性复位</button>
+        </div>
+
+        <div class="curve-editor-wrap">
+          <canvas id="curveCanvas" width="256" height="220"></canvas>
+          <div class="curve-coords" id="curveCoordHint">左键点击添加/拖拽节点 · 双击或右键删除中间节点</div>
+        </div>
+      </section>
+
+      <!-- 步骤 4：描摹位图 & 导出 EzCad2 .ai -->
+      <section class="panel-card">
+        <div class="step-header">
+          <span class="step-num">4</span>
+          <h2>描摹位图与 EzCad2 导出设置</h2>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>黑白分割阈值 (笔画粗细微调)</span>
+            <strong id="valThreshold">128</strong>
+          </div>
+          <input type="range" id="rngThreshold" min="20" max="235" step="1" value="128" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>字体尖角保护阈值 (越小保留尖角越多)</span>
+            <strong id="valCorner">52°</strong>
+          </div>
+          <input type="range" id="rngCorner" min="25" max="95" step="1" value="52" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>贝塞尔曲线拟合容差 (越小越贴合原字)</span>
+            <strong id="valTolerance">0.42 px</strong>
+          </div>
+          <input type="range" id="rngTolerance" min="0.15" max="1.50" step="0.03" value="0.42" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>滤除微小杂点面积 (保留标点符号)</span>
+            <strong id="valTurdsize">4 px²</strong>
+          </div>
+          <input type="range" id="rngTurdsize" min="1" max="50" step="1" value="4" />
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="inpWidthMm">目标雕刻宽度 (mm)</label>
+            <input type="number" id="inpWidthMm" value="50" min="1" max="2000" step="1" />
+          </div>
+          <div class="field">
+            <label for="selAiVersion">.AI 兼容版本</label>
+            <select id="selAiVersion">
+              <option value="8.0" selected>Illustrator 8.0 (EzCad2 标准)</option>
+              <option value="3.2">Illustrator 3.2 (极简旧版兼容)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="selPathMode">闭合路径属性</label>
+            <select id="selPathMode">
+              <option value="fill" selected>闭合填充路径 (f · 同 CorelDRAW)</option>
+              <option value="stroke">闭合轮廓线 (s · 仅勾边/切割)</option>
+              <option value="both">闭合填充+轮廓 (b)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="selCombine">复合路径组织</label>
+            <select id="selCombine">
+              <option value="false" selected>按单字独立复合 (*u..*U 推荐)</option>
+              <option value="true">全图结合为单复合路径 (Ctrl+L)</option>
+            </select>
+          </div>
+        </div>
+
+        <button id="btnTrace" class="btn-trace-run">重新执行高精度位图描摹</button>
+
+        <div class="export-box">
+          <button id="btnDownloadAi" class="btn-primary-ai" disabled>
+            ⬇ 导出 EzCad2 专用 .AI 文件
+          </button>
+          <div class="alt-exports">
+            <button class="btn-alt" data-fmt="plt" disabled title="HPGL 激光打标机通用绘图仪格式">导出 .PLT</button>
+            <button class="btn-alt" data-fmt="dxf" disabled title="AutoCAD R12 闭合多段线格式">导出 .DXF</button>
+            <button class="btn-alt" data-fmt="svg" disabled title="标准矢量 SVG">导出 .SVG</button>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 右侧预览检视大画布 -->
+    <section class="stage-area">
+      <!-- 视图模式切换与缩放工具栏 -->
+      <div class="stage-toolbar">
+        <div class="view-tabs">
+          <button class="tab-btn active" data-view="split">分屏对比 (调和曲线灰度 vs 描摹矢量)</button>
+          <button class="tab-btn" data-view="vector">纯矢量雕刻效果</button>
+          <button class="tab-btn" data-view="nodes">尖角 &amp; 镂空复合路径透视</button>
+          <button class="tab-btn" data-view="orig">原始图片</button>
+          <button class="tab-btn" data-view="aicode">.AI PostScript 源码核验</button>
+        </div>
+        <div class="zoom-controls">
+          <button id="btnBgToggle" class="tool-btn" title="切换白底纸张或深色金属铭牌模拟背景">模拟底色: 白纸</button>
+          <button id="btnZoomOut" class="tool-btn" title="缩小">－</button>
+          <span id="zoomLabel" class="zoom-readout">100%</span>
+          <button id="btnZoomIn" class="tool-btn" title="放大">＋</button>
+          <button id="btnZoomFit" class="tool-btn" title="居中适应窗口">适应窗口</button>
+        </div>
+      </div>
+
+      <!-- 主视口 -->
+      <div id="viewport" class="viewport">
+        <!-- 加载遮罩 -->
+        <div id="loadingOverlay" class="loading-overlay hidden">
+          <div class="spinner"></div>
+          <div id="loadingText">正在执行亚像素描摹与三次贝塞尔曲线拟合...</div>
+        </div>
+
+        <!-- 分屏/单屏图形平移缩放容器 -->
+        <div id="canvasTransform" class="canvas-transform">
+          <!-- 左侧：原图或实时调和曲线灰度图 -->
+          <div id="paneRaster" class="artboard-card">
+            <div class="pane-badge" id="rasterBadge">调和曲线灰度实时预览</div>
+            <canvas id="grayPreviewCanvas"></canvas>
+            <img id="origPreviewImg" class="hidden" alt="原图预览" />
+          </div>
+
+          <!-- 右侧：描摹后的矢量 SVG -->
+          <div id="paneVector" class="artboard-card">
+            <div class="pane-badge badge-vector" id="vectorBadge">EzCad2 矢量轮廓预览 (.AI 同源路径)</div>
+            <div id="svgContainer" class="svg-container"></div>
+          </div>
+        </div>
+
+        <!-- .AI PostScript 源码检视面板 -->
+        <div id="paneAiCode" class="ai-code-pane hidden">
+          <div class="code-pane-header">
+            <span>Adobe Illustrator PostScript (.ai) 真实导出结构核验 — EzCad2 原生解析指令流</span>
+            <span id="aiFileSizeTag" class="code-meta">0 KB</span>
+          </div>
+          <pre id="aiCodeBlock">% 请先导入或选择上方测试样图...</pre>
+        </div>
+      </div>
+
+      <!-- 底部激光工艺指标与图例栏 -->
+      <footer class="metrics-bar">
+        <div class="metric-item">
+          <span class="m-label">原图分辨率</span>
+          <strong id="stRes">-- × -- px</strong>
+        </div>
+        <div class="metric-item">
+          <span class="m-label">EzCad2 雕刻物理尺寸</span>
+          <strong id="stSizeMm">-- × -- mm</strong>
+        </div>
+        <div class="metric-item">
+          <span class="m-label">闭合矢量路径总数</span>
+          <strong id="stPaths">--</strong>
+        </div>
+        <div class="metric-item" title="使用 *u ... *U 包裹且内外顺逆时针严格反向，保证回/国/O/A/B/8在EzCad2填充时不糊死">
+          <span class="m-label">镂空复合路径 (*u..*U)</span>
+          <strong id="stCompounds" class="hl-emerald">--</strong>
+        </div>
+        <div class="metric-item">
+          <span class="m-label">三次贝塞尔/直线节点数</span>
+          <strong id="stNodes">--</strong>
+        </div>
+        <div class="metric-item">
+          <span class="m-label">受保护字体尖角数</span>
+          <strong id="stCorners" class="hl-amber">--</strong>
+        </div>
+        <div class="metric-item">
+          <span class="m-label">转换耗时</span>
+          <strong id="stTime">-- ms</strong>
+        </div>
+        <div class="legend-inline">
+          <span><i class="dot dot-outer"></i>外轮廓(CCW)</span>
+          <span><i class="dot dot-hole"></i>镂空内孔(CW)</span>
+          <span><i class="dot dot-corner"></i>锁定尖角</span>
+          <span><i class="dot dot-smooth"></i>平滑贝塞尔点</span>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
