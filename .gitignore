@@ -8,3 +8,7 @@ env/
 *.log
 .DS_Store
 Thumbs.db
+导出AI文件/
+dist/
+build/
+*.spec

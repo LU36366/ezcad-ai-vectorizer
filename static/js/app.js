@@ -784,6 +784,23 @@
     btn.addEventListener("click", () => downloadVectorFormat(btn.dataset.fmt));
   });
 
+  const btnOpenDir = document.getElementById("btnOpenExportDir");
+  if (btnOpenDir) {
+    btnOpenDir.addEventListener("click", async () => {
+      try {
+        const resp = await fetch("/api/open-export-dir", { method: "POST" });
+        const data = await resp.json();
+        if (data.ok) {
+          showToast(`已打开导出目录: ${data.path}`);
+        } else {
+          showToast(`导出目录路径: ${data.path}`);
+        }
+      } catch (_) {
+        showToast("打开导出文件夹失败");
+      }
+    });
+  }
+
   // 批量转 .AI (ZIP)
   el.batchFileInput.addEventListener("change", async (evt) => {
     const files = Array.from(evt.target.files || []);

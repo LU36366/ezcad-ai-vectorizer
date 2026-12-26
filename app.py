@@ -11,6 +11,8 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 import uuid
 import zipfile
@@ -34,7 +36,33 @@ from core.exporters import (
 )
 from core.sample_generator import generate_sample_image
 
-app = Flask(__name__)
+
+def get_resource_dir() -> str:
+    """兼容源码运行与 PyInstaller 独立 EXE 打包后的静态资源路径"""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_app_base_dir() -> str:
+    """获取软件所在真实可写目录（用于自动归档导出的 .AI 文件，随 U 盘/移动目录走）"""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_export_archive_dir() -> str:
+    out_dir = os.path.join(get_app_base_dir(), "导出AI文件")
+    os.makedirs(out_dir, exist_ok=True)
+    return out_dir
+
+
+RES_DIR = get_resource_dir()
+app = Flask(
+    __name__,
+    template_folder=os.path.join(RES_DIR, "templates"),
+    static_folder=os.path.join(RES_DIR, "static"),
+)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 支持最高 64MB 高清大图或批量上传
 
 # 内存 LRU 缓存（保存最近 25 次描摹结果，方便秒级切换导出 .ai / .plt / .dxf / .svg）
@@ -71,6 +99,22 @@ def _parse_control_points(raw: Any) -> List[Tuple[float, float]]:
         elif isinstance(item, dict) and "x" in item and "y" in item:
             pts.append((float(item["x"]), float(item["y"])))
     return pts if len(pts) >= 2 else [(0.0, 0.0), (255.0, 255.0)]
+
+
+@app.route("/api/health", methods=["GET"])
+def api_health():
+    return jsonify({"status": "ok", "app": "LaserTrace_EzCad2_AI_Studio"})
+
+
+@app.route("/api/open-export-dir", methods=["POST"])
+def api_open_export_dir():
+    out_dir = get_export_archive_dir()
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(out_dir)
+        return jsonify({"ok": True, "path": out_dir})
+    except Exception as exc:
+        return jsonify({"error": str(exc), "path": out_dir}), 500
 
 
 @app.route("/")
@@ -279,11 +323,20 @@ def api_download(job_id: str, fmt: str):
     else:
         return jsonify({"error": f"不支持的导出格式: {fmt}"}), 400
 
+    download_filename = f"{stem}_ezcad2.{ext}"
+    # 自动同步归档一份到软件旁边的 [导出AI文件] 文件夹，方便直接拖入 EzCad2！
+    try:
+        archive_path = os.path.join(get_export_archive_dir(), download_filename)
+        with open(archive_path, "wb") as af:
+            af.write(data)
+    except Exception:
+        pass
+
     return send_file(
         io.BytesIO(data),
         mimetype=mime,
         as_attachment=True,
-        download_name=f"{stem}_ezcad2.{ext}",
+        download_name=download_filename,
     )
 
 
@@ -358,9 +411,16 @@ def api_batch():
             )
             zf.writestr(f"{unique_stem}_ezcad2.ai", ai_text.encode("utf-8"))
 
-    zip_buf.seek(0)
+    zip_bytes = zip_buf.getvalue()
+    batch_name = f"ezcad2_batch_{int(time.time())}.zip"
+    try:
+        with open(os.path.join(get_export_archive_dir(), batch_name), "wb") as bf:
+            bf.write(zip_bytes)
+    except Exception:
+        pass
+
     return send_file(
-        zip_buf,
+        io.BytesIO(zip_bytes),
         mimetype="application/zip",
         as_attachment=True,
         download_name="ezcad2_batch_ai_files.zip",
